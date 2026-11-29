@@ -33,8 +33,11 @@ from mcp_score.tools.manipulation import (
     add_live_notes,
     add_live_rehearsal_mark,
     append_live_measures,
+    get_live_clefs,
     process_live_sequence,
+    remove_live_clefs,
     set_live_barline,
+    set_live_clef,
     set_live_key_signature,
     set_live_tempo,
     set_live_time_signature,
@@ -70,6 +73,9 @@ GUARDED_TOOLS: list[ToolCall] = [
     (append_live_measures, (1,)),
     (add_live_notes, (1, 0, [{"pitch": 60}])),
     (process_live_sequence, ([{"action": "ping"}],)),
+    (get_live_clefs, ()),
+    (set_live_clef, (1, "bass")),
+    (remove_live_clefs, ()),
 ]
 
 
@@ -262,7 +268,7 @@ async def test_transpose_passage_invalid_range_returns_error(
 
 @pytest.mark.xfail(
     reason="cmd('undo') is a silent no-op from the dock-plugin context "
-    "in MuseScore 4.7.4; undo_last_action reports ok without undoing. "
+    "in MuseScore 4.7.4-4.7.7; undo_last_action reports ok without undoing. "
     "Fix planned (PR5).",
     strict=True,
 )
@@ -453,3 +459,71 @@ async def test_connect_to_sibelius_without_sibelius_returns_error(
     reply = json.loads(await connect_to_sibelius())
     assert "error" in reply
     assert "Sibelius" in reply["error"]
+
+
+def _clef_signs(measure: dict[str, Any] | None) -> list[str]:
+    return [c["sign"] for c in (measure or {}).get("clef") or []]
+
+
+async def test_clef_tools_set_list_refuse_and_overwrite(
+    bridge: MuseScoreBridge, scratch: ScratchFn, snapshot: SnapshotFn
+) -> None:
+    """The three clef tools end to end, at the tool layer.
+
+    The wire commands have their own tests; this pins the wrappers -- the
+    staff/measure navigation they add, and the refusal remove_live_clefs
+    owns -- against the exported score.
+    """
+    start, _ = await scratch(1)
+    before = await snapshot("toolclef-before")
+
+    reply = json.loads(await set_live_clef(start, "alto", staff=0))
+    assert reply["result"]["type"] == "alto", reply
+    after_set = await snapshot("toolclef-set")
+    changes = mxl.diff_snapshots(before, after_set)
+    assert "AltoClef" in _clef_signs(changes[f"s0m{start}"]["after"])
+
+    listed = json.loads(await get_live_clefs(staff=0))["result"]["clefs"]
+    assert any(c["measure"] == start and c["name"] == "alto" for c in listed), listed
+
+    refused = json.loads(await remove_live_clefs(staff=0, measure=start))
+    assert "cannot be removed" in refused["error"]
+    still = await snapshot("toolclef-refused")
+    assert mxl.diff_snapshots(after_set, still) == {}, "refusal changed the score"
+
+    reply = json.loads(await set_live_clef(start, "treble", staff=0))
+    assert "result" in reply, reply
+    overwritten = await snapshot("toolclef-overwrite")
+    signs = _clef_signs(mxl.diff_snapshots(still, overwritten)[f"s0m{start}"]["after"])
+    assert "TrebleClef" in signs and "AltoClef" not in signs, signs
+
+
+async def _write_rehearsal_mark(measure: int) -> str:
+    return await add_live_rehearsal_mark(measure, "ZQ")
+
+
+async def _write_clef(measure: int) -> str:
+    return await set_live_clef(measure, "tenor", staff=0)
+
+
+@pytest.mark.parametrize(
+    "write", [_write_rehearsal_mark, _write_clef], ids=["rehearsal-mark", "clef"]
+)
+async def test_out_of_range_measure_writes_nothing(
+    bridge: MuseScoreBridge,
+    scratch: ScratchFn,
+    snapshot: SnapshotFn,
+    write: Callable[[int], Awaitable[str]],
+) -> None:
+    """A refused goToMeasure leaves the cursor where it was; the write
+    must not land there and report success (it used to)."""
+    start, _ = await scratch(1)
+    await bridge.go_to_staff(0)
+    await bridge.go_to_measure(start)
+    before = await snapshot("oob-before")
+
+    reply = json.loads(await write(start + 500))
+
+    assert "out of range" in reply.get("error", ""), reply
+    after = await snapshot("oob-after")
+    assert mxl.diff_snapshots(before, after) == {}, "the write landed anyway"

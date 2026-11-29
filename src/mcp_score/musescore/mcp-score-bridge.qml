@@ -19,9 +19,9 @@
 //   getClefs, setClef, removeClef
 //
 // setBarline, addChordSymbol, and addDynamic crash MuseScore Studio
-// 4.7.4 (newElement + cursor.add is fatal for those element types) and
+// 4.7.4-4.7.7 (newElement + cursor.add is fatal for those element types) and
 // therefore require an explicit "__experimental": true parameter.
-// setKeySignature and setTempo insert corrupt elements in 4.7.4 (the
+// setKeySignature and setTempo insert corrupt elements in 4.7.4-4.7.7 (the
 // clone made by cursor.add loses the assigned values). newScore creates
 // the score in a window this bridge cannot control. See
 // docs/agent-playbook.md for the verified support matrix.
@@ -33,7 +33,7 @@ MuseScore {
     id: root
     menuPath: "Plugins.MCP Score Bridge"
     description: "WebSocket bridge for mcp-score MCP server"
-    version: "0.4.6"
+    version: "0.4.8"
 
     // Keep the plugin running after onRun (required for persistent server).
     pluginType: "dock"
@@ -92,7 +92,7 @@ MuseScore {
     //
     // These integers are NOT stable across MuseScore versions: C-clef
     // variants between C5 and F have been added over time, which shifts
-    // every value from F onwards. Verified against MuseScore Studio 4.7.4
+    // every value from F onwards. Verified against MuseScore Studio 4.7.4-4.7.7
     // by writing each clef and reading the exported MusicXML sign back
     // (tests/live/test_clefs.py). An earlier table taken from the enum
     // declaration had every value from F onwards one too high, which
@@ -129,6 +129,16 @@ MuseScore {
     // ===================================================================
     // Command dispatch
     // ===================================================================
+
+    /// The request's "id", if the caller sent one; undefined otherwise.
+    function requestIdOf(message) {
+        try {
+            var request = JSON.parse(message);
+            return (request && typeof request === "object") ? request.id : undefined;
+        } catch (e) {
+            return undefined;
+        }
+    }
 
     function handleMessage(message) {
         var request;
@@ -510,7 +520,7 @@ MuseScore {
         var clefs = [];
         if (!curScore) return clefs;
 
-        // firstSegment is a function in MuseScore 4.7.4 and a property in
+        // firstSegment is a function in MuseScore 4.7.4-4.7.7 and a property in
         // some 3.x builds; next has the same ambiguity. Both shapes are
         // accepted so the walk does not silently traverse nothing (a
         // property read on a function object yields undefined, which is
@@ -893,7 +903,7 @@ MuseScore {
         probe.capabilities.clef = {};
 
         // Which score-level removal API exists? 0.4.0 development found
-        // curScore.removeElement undefined in 4.7.4, so every plausible
+        // curScore.removeElement undefined in 4.7.4-4.7.7, so every plausible
         // alternative is listed rather than assumed.
         try {
             var removalNames = ["removeElement", "deleteElement", "remove",
@@ -914,7 +924,7 @@ MuseScore {
             probe.capabilities.clef.removalError = e.message || String(e);
         }
 
-        // Segment access. firstSegment reported as "function" in 4.7.4, so
+        // Segment access. firstSegment reported as "function" in 4.7.4-4.7.7, so
         // this records both the accessor kind and what the segment itself
         // offers once obtained.
         try {
@@ -974,7 +984,7 @@ MuseScore {
         }
 
         // Which property on a Clef element is WRITABLE? subtype is
-        // read-only in 4.7.4; MuseScore's Pid enum suggests the concert /
+        // read-only in 4.7.4-4.7.7; MuseScore's Pid enum suggests the concert /
         // transposing pair, but the names are version-dependent.
         try {
             var writable = {};
@@ -1019,10 +1029,14 @@ MuseScore {
         if (!params.path) return { error: "exportScore requires 'path'" };
 
         var format = params.format || "musicxml";
-        if (format === "mscz") {
+        // The opt-in exists so a MuseScore upgrade can be re-checked
+        // without editing the plugin; expect a modal dialog when probing.
+        if (format === "mscz" && params.__experimental !== true) {
             return { error: "mscz export is broken in MuseScore Studio " +
-                "4.7.4: writeScore produces a 0-byte file, never returns, " +
-                "and raises a blocking modal dialog. Use musicxml instead." };
+                "4.7.4-4.7.7: writeScore produces a 0-byte file, never returns, " +
+                "and raises a blocking Retry/Abort error dialog. Use musicxml " +
+                "instead. " +
+                "Pass __experimental: true to probe anyway." };
         }
         var ok = writeScore(curScore, params.path, format);
         if (ok !== true) {
@@ -1334,7 +1348,8 @@ MuseScore {
                     numerator: parsed.numerator,
                     denominator: parsed.denominator
                 },
-                measure: cursorMeasure,
+                measure: measureNumberAtTick(targetTick),
+                cursorMeasure: cursorMeasure,
                 staff: cursorStaff,
                 voice: cursorVoice
             }
@@ -1409,6 +1424,7 @@ MuseScore {
         if (duration.error) return { error: duration.error };
         var advance = (params.advanceCursorAfterAction !== false);
 
+        var restTick = cursor.tick;
         curScore.startCmd("addRest");
         try {
             cursor.setDuration(duration.numerator, duration.denominator);
@@ -1430,7 +1446,8 @@ MuseScore {
                     numerator: duration.numerator,
                     denominator: duration.denominator
                 },
-                measure: cursorMeasure,
+                measure: measureNumberAtTick(restTick),
+                cursorMeasure: cursorMeasure,
                 staff: cursorStaff,
                 voice: cursorVoice
             }
@@ -1447,7 +1464,7 @@ MuseScore {
     /// collectNotesInRange. Every `oldPitch` is verified against the
     /// score BEFORE anything is written, so a stale request (the score
     /// changed since the server's snapshot) aborts without a partial
-    /// edit -- which matters because undo is broken in MuseScore 4.7.4.
+    /// edit -- which matters because undo is broken in MuseScore 4.7.4-4.7.7.
     ///
     /// This is the transposition path: the server computes each new
     /// pitch and spelling with music21 and sends the result here.
@@ -1606,7 +1623,7 @@ MuseScore {
 
         if (params.__experimental !== true) {
             return { error: "setBarline is disabled: it crashes MuseScore " +
-                "Studio 4.7.4 outright (newElement + cursor.add is fatal " +
+                "Studio 4.7.4-4.7.7 outright (newElement + cursor.add is fatal " +
                 "for BAR_LINE). Pass __experimental: true to probe at " +
                 "your own risk." };
         }
@@ -1703,7 +1720,7 @@ MuseScore {
 
     /// Write a ClefType onto a Clef element.
     ///
-    /// `subtype` is read-only in MuseScore 4.7.4; concertClefType and
+    /// `subtype` is read-only in MuseScore 4.7.4-4.7.7; concertClefType and
     /// transposingClefType are the writable pair. Returns true when at
     /// least one assignment was accepted.
     function applyClefType(clef, subtype) {
@@ -1766,7 +1783,7 @@ MuseScore {
         curScore.startCmd("setClef");
         try {
             var clef = newElement(Element.CLEF);
-            // Element.subtype is READ-ONLY in MuseScore 4.7.4 -- assigning
+            // Element.subtype is READ-ONLY in MuseScore 4.7.4-4.7.7 -- assigning
             // to it throws. The writable pair is concertClefType /
             // transposingClefType, and both are set so the clef reads the
             // same in concert-pitch and transposed views.
@@ -1881,7 +1898,7 @@ MuseScore {
                 "almost certainly not intended; pass force: true if it is." } };
         }
 
-        // Clef removal is IMPOSSIBLE in MuseScore Studio 4.7.4, verified
+        // Clef removal is IMPOSSIBLE in MuseScore Studio 4.7.4-4.7.7, verified
         // 2026-07-27. Score-level removal does not exist (removeElement,
         // deleteElement, remove, cmdRemove, removeSelection are all
         // undefined) and the selection route cannot stand in for it:
@@ -1896,7 +1913,7 @@ MuseScore {
         // deleted -- that is the documented workaround.
         if (params.__experimental !== true) {
             return { error: { error: "removeClef is disabled: MuseScore " +
-                "Studio 4.7.4 exposes no way to delete a clef from a " +
+                "Studio 4.7.4-4.7.7 exposes no way to delete a clef from a " +
                 "plugin (curScore.removeElement is undefined and " +
                 "selection.select() returns false for a Clef, so " +
                 "cmd(\"delete\") has nothing to act on). Delete the clef " +
@@ -1979,7 +1996,7 @@ MuseScore {
 
     /// Delete one element, by whichever route this build supports.
     ///
-    /// MuseScore 4.7.4 exposes no score-level removal, so the routes are
+    /// MuseScore 4.7.4-4.7.7 exposes no score-level removal, so the routes are
     /// selection-based and none is documented to work on a Clef. Each is
     /// tried and then VERIFIED against the score -- a reply of "deleted"
     /// that leaves the clef in place is the failure mode to avoid here.
@@ -2108,7 +2125,7 @@ MuseScore {
 
         if (params.__experimental !== true) {
             return { error: "addChordSymbol is disabled: it crashes " +
-                "MuseScore Studio 4.7.4 outright (newElement + cursor.add " +
+                "MuseScore Studio 4.7.4-4.7.7 outright (newElement + cursor.add " +
                 "is fatal for HARMONY). Pass __experimental: true to probe " +
                 "at your own risk." };
         }
@@ -2142,7 +2159,7 @@ MuseScore {
 
         if (params.__experimental !== true) {
             return { error: "addDynamic is disabled: newElement + " +
-                "cursor.add crashes MuseScore Studio 4.7.4 for the same " +
+                "cursor.add crashes MuseScore Studio 4.7.4-4.7.7 for the same " +
                 "element family as setBarline/addChordSymbol. Pass " +
                 "__experimental: true to probe at your own risk." };
         }
@@ -2374,6 +2391,20 @@ MuseScore {
         return { result: { results: results, count: results.length } };
     }
 
+    /// The processSequence switch is a second implementation of these
+    /// commands, so it needs its own copy of the top-level guards: without
+    /// one, a raw wire sequence reached the newElement + cursor.add pattern
+    /// that kills MuseScore (process death, verified on 4.7.4-4.7.7), however
+    /// carefully the single-command handlers refused it. Returns the
+    /// refusal, or null when the caller opted in with __experimental.
+    function sequenceCrashGuard(action, params) {
+        if (params.__experimental === true) return null;
+        return { error: action + " is disabled inside processSequence: " +
+            "newElement + cursor.add crashes MuseScore Studio outright for " +
+            "this element type (verified on 4.7.4-4.7.7). Pass __experimental: " +
+            "true in the step's params to probe at your own risk." };
+    }
+
     /// Execute a single step within processSequence WITHOUT its own
     /// startCmd/endCmd (the caller manages the undo group).
     function executeSequenceStep(action, params, cursor) {
@@ -2458,7 +2489,8 @@ MuseScore {
                             numerator: noteParams.numerator,
                             denominator: noteParams.denominator
                         },
-                        measure: cursorMeasure,
+                        measure: measureNumberAtTick(seqTargetTick),
+                        cursorMeasure: cursorMeasure,
                         voice: cursorVoice
                     }
                 };
@@ -2471,6 +2503,7 @@ MuseScore {
                 var restDuration = parseDurationParams(params);
                 if (restDuration.error) return { error: restDuration.error };
                 var restAdvance = (params.advanceCursorAfterAction !== false);
+                var seqRestTick = cursor.tick;
                 cursor.setDuration(restDuration.numerator, restDuration.denominator);
                 cursor.addRest();
                 lastWriteTick = -1;
@@ -2485,7 +2518,8 @@ MuseScore {
                             numerator: restDuration.numerator,
                             denominator: restDuration.denominator
                         },
-                        measure: cursorMeasure,
+                        measure: measureNumberAtTick(seqRestTick),
+                        cursorMeasure: cursorMeasure,
                         voice: cursorVoice
                     }
                 };
@@ -2509,6 +2543,8 @@ MuseScore {
                 var barlineValue = barlineTypeFromString(params.type);
                 if (barlineValue === null)
                     return { error: "Unknown barline type: " + params.type };
+                var blGuard = sequenceCrashGuard("setBarline", params);
+                if (blGuard) return blGuard;
                 var blCursor = positionedCursor();
                 if (!blCursor) return { error: "Could not position cursor" };
                 if (!blCursor.measure) return { error: "No valid measure at cursor position" };
@@ -2603,6 +2639,8 @@ MuseScore {
             case "addChordSymbol": {
                 if (!params.text)
                     return { error: "Missing required parameter: text" };
+                var chordGuard = sequenceCrashGuard("addChordSymbol", params);
+                if (chordGuard) return chordGuard;
                 var chordCursor = positionedCursor();
                 if (!chordCursor) return { error: "Could not position cursor" };
                 if (!chordCursor.segment) return { error: "No valid segment at cursor position" };
@@ -2615,6 +2653,8 @@ MuseScore {
             case "addDynamic": {
                 if (!params.type)
                     return { error: "Missing required parameter: type" };
+                var dynGuard = sequenceCrashGuard("addDynamic", params);
+                if (dynGuard) return dynGuard;
                 var dynCursor = positionedCursor();
                 if (!dynCursor) return { error: "Could not position cursor" };
                 if (!dynCursor.segment) return { error: "No valid segment at cursor position" };
@@ -2690,6 +2730,15 @@ MuseScore {
             console.log(logPrefix, "Client connected, id:", clientId);
             api.websocketserver.onMessage(clientId, function(message) {
                 var response = handleMessage(message);
+                // Echo the caller's request id so a reply that arrives late
+                // (after the caller timed out) can be told apart from the
+                // answer to its next request. The caller must NOT hang up
+                // while a reply is pending: MuseScore 4.7.7 asserts in
+                // WebSocketServerApi::send on a vanished client and the
+                // whole application dies with it.
+                var requestId = requestIdOf(message);
+                if (requestId !== undefined && response && typeof response === "object")
+                    response.id = requestId;
                 api.websocketserver.send(clientId, JSON.stringify(response));
             });
         });

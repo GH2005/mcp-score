@@ -39,8 +39,9 @@ _REMOTE_CONTROL_ANALYSIS_WARNING = (
 )
 
 #: Formats writeScore() handles safely in MuseScore 4. "mscz" is excluded:
-#: in MuseScore Studio 4.7.4 it writes a 0-byte file, never replies, and
-#: raises a blocking modal dialog that must be dismissed by hand.
+#: in MuseScore Studio 4.7.4-4.7.7 it writes a 0-byte file, never replies, and
+#: raises a modal error dialog ("An error occurred while writing the file ...
+#: Retry / Abort") that blocks the command until dismissed by hand.
 _EXPORT_FORMATS = frozenset({"musicxml", "mxl", "xml", "pdf", "mid", "midi"})
 
 
@@ -231,8 +232,8 @@ async def export_live_score(path: str | None = None, format: str = "musicxml") -
         path: Absolute output path. Defaults to a unique file in the
             system temp directory (the reply contains the path).
         format: One of musicxml, mxl, xml, pdf, mid, midi. "mscz" is
-            rejected: it is broken in MuseScore Studio 4.7.4 (0-byte
-            file, no reply, and a blocking modal dialog).
+            rejected: it is broken in MuseScore Studio 4.7.4-4.7.7 (0-byte
+            file, no reply, and a blocking Retry/Abort error dialog).
     """
     bridge = connected_bridge()
     if bridge is None:
@@ -248,9 +249,10 @@ async def export_live_score(path: str | None = None, format: str = "musicxml") -
         if format == "mscz":
             return to_json(
                 {
-                    "error": "mscz export is broken in MuseScore Studio 4.7.4: "
-                    "writeScore produces a 0-byte file, never replies, and "
-                    "raises a blocking modal dialog. Use musicxml instead."
+                    "error": "mscz export is broken in MuseScore Studio "
+                    "4.7.4-4.7.7: writeScore produces a 0-byte file, never "
+                    "replies, and raises a blocking Retry/Abort error dialog "
+                    "in MuseScore. Use musicxml instead."
                 }
             )
         return to_json(

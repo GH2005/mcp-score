@@ -95,7 +95,7 @@ MCP tools handle live score interaction (MuseScore, Dorico, or Sibelius):
 2. **Analysis** — read and understand musical content from the live score
 3. **Manipulation** — modify the live score (spelled notes, chords, voices,
    rests, time signatures, rehearsal marks, transpose, batch sequences).
-   Commands MuseScore Studio 4.7.4 cannot
+   Commands MuseScore Studio 4.7.4–4.7.7 cannot
    execute safely (barlines, chord symbols, key signatures, tempo, undo) are
    guarded — read [docs/agent-playbook.md](docs/agent-playbook.md) before
    changing live-score behavior

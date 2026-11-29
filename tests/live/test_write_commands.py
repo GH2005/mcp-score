@@ -101,7 +101,7 @@ async def test_add_rehearsal_mark(
 
 
 @pytest.mark.skip(
-    reason="setBarline crashes MuseScore Studio 4.7.4 (verified: process "
+    reason="setBarline crashes MuseScore Studio 4.7.4-4.7.7 (verified: process "
     "death). The plugin now refuses it without __experimental=true; this "
     "mutation test stays skipped until a safe implementation exists."
 )
@@ -170,7 +170,7 @@ async def test_set_barline_unknown_type_returns_error(
 
 
 @pytest.mark.xfail(
-    reason="setKeySignature is unsupported in MuseScore 4.7.4: cursor.add "
+    reason="setKeySignature is unsupported in MuseScore 4.7.4-4.7.7: cursor.add "
     "clones and corrupts the KEYSIG element -- every inserted key "
     "signature exports as fifths=-8 regardless of the value written, and "
     "re-assigning after insertion does not help (verified 2026-07-19). "
@@ -235,7 +235,7 @@ async def test_set_time_signature(
 
 
 @pytest.mark.xfail(
-    reason="setTempo is unsupported in MuseScore 4.7.4: cursor.add clones "
+    reason="setTempo is unsupported in MuseScore 4.7.4-4.7.7: cursor.add clones "
     "and corrupts the TEMPO_TEXT element -- the exported tempo mark has "
     "no text and no number regardless of what was written, and "
     "re-assigning after insertion does not help (verified 2026-07-19). "
@@ -262,7 +262,7 @@ async def test_set_tempo(
 
 
 @pytest.mark.skip(
-    reason="addChordSymbol crashes MuseScore Studio 4.7.4; the plugin now "
+    reason="addChordSymbol crashes MuseScore Studio 4.7.4-4.7.7; the plugin now "
     "refuses it without __experimental=true (gate covered by "
     "test_set_barline_without_experimental_flag_is_refused). Re-enable "
     "once a safe implementation exists."

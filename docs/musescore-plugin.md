@@ -68,14 +68,17 @@ echo '{"command": "ping"}' | websocat ws://localhost:18765
 
 ## Protocol
 
-The plugin accepts JSON messages over WebSocket. Each message must have a `command` field and optionally a `params` field. Responses have either a `result` field (on success) or an `error` field (on failure).
+The plugin accepts JSON messages over WebSocket. Each message must have a `command` field and optionally `params` and `id` fields. Responses have either a `result` field (on success) or an `error` field (on failure), plus the request's `id` echoed back when one was sent (plugin 0.4.8+). The Python bridge tags every request with an `id`, so a reply that arrives after its request timed out is discarded rather than mistaken for the answer to the next request.
+
+> **Never disconnect while a reply is owed.** If the plugin answers a client that has already disconnected, MuseScore Studio 4.7.7 fails an assertion in its WebSocket server (`WebSocketServerApi::send`, `it != m_clients.end()`) and the whole application exits, losing unsaved work. A command can be held up for minutes, for example behind a modal error dialog, so a client must wait out every reply. Library keepalive pings don't help either: a blocked plugin can't answer them, and the client library then closes the socket itself. `MuseScoreBridge` turns keepalive off, keeps the socket open on a timeout, and never re-sends a timed-out command.
 
 ### Request format
 
 ```json
 {
     "command": "commandName",
-    "params": { ... }
+    "params": { ... },
+    "id": 42
 }
 ```
 
@@ -114,10 +117,10 @@ The plugin accepts JSON messages over WebSocket. Each message must have a `comma
 
 ### Writing notes and rests
 
-| Command   | Params                                                             | Description                                                                                                                                                                                |
-| --------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `addNote` | `{pitch, tpc?, addToChord?, duration?, advanceCursorAfterAction?}` | Add a note at cursor. Pitch is MIDI (60 = middle C); `tpc` is the spelling (-1..33) and should always be sent. `addToChord: true` stacks onto the previous note. Duration defaults to 1/4. |
-| `addRest` | `{duration?, advanceCursorAfterAction?}`                           | Add a rest at cursor.                                                                                                                                                                      |
+| Command   | Params                                                             | Description                                                                                                                                                                                                                                                                                |
+| --------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `addNote` | `{pitch, tpc?, addToChord?, duration?, advanceCursorAfterAction?}` | Add a note at cursor. Pitch is MIDI (60 = middle C); `tpc` is the spelling (-1..33) and should always be sent. `addToChord: true` stacks onto the previous note. Duration defaults to 1/4. The reply's `measure` is the bar written to; `cursorMeasure` is the bar the cursor moved on to. |
+| `addRest` | `{duration?, advanceCursorAfterAction?}`                           | Add a rest at cursor. Same `measure`/`cursorMeasure` reply as `addNote`.                                                                                                                                                                                                                   |
 
 ### Rewriting pitches
 
@@ -156,25 +159,25 @@ Nothing in the bridge depends on a selection. To transpose, use the `transpose_p
 
 ### Undo
 
-| Command | Params | Description                                                                     |
-| ------- | ------ | ------------------------------------------------------------------------------- |
-| `undo`  | none   | Undo the last action. (Broken in MuseScore 4.7.4: reports ok but does nothing.) |
+| Command | Params | Description                                                                           |
+| ------- | ------ | ------------------------------------------------------------------------------------- |
+| `undo`  | none   | Undo the last action. (Broken in MuseScore 4.7.4–4.7.7: reports ok but does nothing.) |
 
 ### Batch operations
 
-| Command           | Params                                | Description                                                                                                                       |
-| ----------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `processSequence` | `{sequence: [{action, params}, ...]}` | Execute multiple commands in a single undo group. (Rollback on failure is broken in MuseScore 4.7.4: earlier steps stay applied.) |
+| Command           | Params                                | Description                                                                                                                                                                                                                                                      |
+| ----------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `processSequence` | `{sequence: [{action, params}, ...]}` | Execute multiple commands in a single undo group. (Rollback on failure is broken in MuseScore 4.7.4–4.7.7: earlier steps stay applied.) The crashing markings are refused inside a sequence too, unless the step's params carry `__experimental: true` (0.4.7+). |
 
 ### Snapshots and diagnostics (added in 0.2.0)
 
-| Command       | Params                            | Description                                                                                                                                                  |
-| ------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `exportScore` | `{path: string, format?: string}` | Write the live in-memory score to an absolute path. Default/recommended format `musicxml`; `mscz` is rejected (broken in 4.7.4). The ground-truth read path. |
-| `newScore`    | `{title?, measures?}`             | Creates a score, but in a window the bridge cannot control (MuseScore 4 limitation) -- avoid.                                                                |
-| `apiProbe`    | none                              | Runtime introspection of the plugin API (diagnostic).                                                                                                        |
+| Command       | Params                            | Description                                                                                                                                                                                                                                             |
+| ------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `exportScore` | `{path: string, format?: string}` | Write the live in-memory score to an absolute path. Default/recommended format `musicxml`; `mscz` is rejected unless `__experimental: true` (broken in 4.7.4–4.7.7: a 0-byte file and a blocking Retry/Abort error dialog). The ground-truth read path. |
+| `newScore`    | `{title?, measures?}`             | Creates a score, but in a window the bridge cannot control (MuseScore 4 limitation) -- avoid.                                                                                                                                                           |
+| `apiProbe`    | none                              | Runtime introspection of the plugin API (diagnostic).                                                                                                                                                                                                   |
 
-The marking commands `setBarline`, `addChordSymbol`, and `addDynamic` crash MuseScore Studio 4.7.4 and require `__experimental: true`; `setKeySignature` and `setTempo` insert corrupt elements there. See [agent-playbook.md](agent-playbook.md).
+The marking commands `setBarline`, `addChordSymbol`, and `addDynamic` crash MuseScore Studio 4.7.4–4.7.7 and require `__experimental: true`; `setKeySignature` and `setTempo` insert corrupt elements there. See [agent-playbook.md](agent-playbook.md).
 
 ### Barline types
 

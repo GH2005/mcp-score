@@ -1,8 +1,9 @@
 # Authoring MusicXML — the write path the bridge cannot reach
 
-> Reference. Every claim here was measured against MuseScore Studio 4.7.4
-> on Windows 11 (2026-08-24) by generating a file, importing it, and
-> diffing what came back. Re-derive with
+> Reference. Every claim here was measured against MuseScore Studio 4.7.7
+> on Windows 11 (2026-11-28) by generating a file, importing it, and
+> diffing what came back; 4.7.7 reproduced the 4.7.4 measurements
+> (2026-08-24) exactly. Re-derive with
 > `mcp-score-audit/scripts/notation_probe.py` and `paste_probe.py` when
 > MuseScore updates — these facts are pinned to a MuseScore version, not
 > to the mcp-score server.
@@ -124,7 +125,7 @@ music, raw XML for symbols — music21's object model does not represent
 pedal lines, noteheads or several ornaments, so it is the wrong auditor
 for those.
 
-## What survives the import (MuseScore 4.7.4)
+## What survives the import (MuseScore 4.7.4–4.7.7)
 
 Of ~46 constructs in `notation_probe.py`, all but four arrive intact:
 ties, slurs, tuplets (3:2, 5:4, 7:4), glissando, trill + wavy line, turn,
@@ -148,7 +149,7 @@ The four that are downgraded, not lost:
 Separately, and not a downgrade but a mistake to avoid: **a pedal line
 with no matching `stop` is dropped entirely.** Always close a pedal.
 
-## What survives a paste between documents
+## What survives a paste between documents (MuseScore 4.7.4–4.7.7)
 
 Different question, different answer. **Anything attached to a note or a
 staff survives; anything belonging to the measure or the system does not.**
@@ -195,7 +196,11 @@ staff survives; anything belonging to the measure or the system does not.**
    `Ctrl+V`.
 4. Afterwards: re-read the live score and audit what landed —
    `verify_fragment.py FRAGMENT.musicxml --against LIVE_EXPORT.musicxml
---from-measure N`.
+--from-measure N`. It reads the target only over the bars the paste
+   fills (however MuseScore re-barred it) and ignores the opening
+   clef/key/meter on both sides. Before 2026-11-28 it read to the end of
+   the score, so the target's own meter at bar N and its final barline
+   counted as survivors and reported a lost time signature as "OK".
 
 ## Worked example
 

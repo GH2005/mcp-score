@@ -107,20 +107,20 @@ The Remote Control WebSocket API (shared by Dorico and Sibelius) is fundamentall
 
 ### What the WebSocket API can do
 
-| Capability                                                     |               MuseScore               |          Dorico          |         Sibelius         |
-| -------------------------------------------------------------- | :-----------------------------------: | :----------------------: | :----------------------: |
-| Execute commands (undo, navigation, barlines, rehearsal marks) |                  Yes                  |   Yes (~994 commands)    |   Yes (900+ commands)    |
-| Get application status                                         |                  Yes                  |           Yes            |           Yes            |
-| Get selection properties                                       |                  Yes                  |           Yes            |           Yes            |
-| Get flows and layouts                                          |                  N/A                  |           Yes            |         Unknown          |
-| Set barlines                                                   |      No (crashes 4.7.4; guarded)      |           Yes            |           Yes            |
-| Add rehearsal marks                                            |        Yes (with custom text)         | Yes (auto-numbered only) | Yes (auto-numbered only) |
-| Navigate to measure                                            |                  Yes                  |           Yes            |           Yes            |
-| Read note content                                              |  Yes (exportScore + MusicXML parse)   |            No            |            No            |
-| Set key signature / tempo                                      | No (corrupt insert in 4.7.4; guarded) |            No            |            No            |
-| Undo                                                           |      No (silent no-op in 4.7.4)       |           Yes            |           Yes            |
-| Export score snapshot (MusicXML)                               |           Yes (exportScore)           |            No            |            No            |
-| Read cursor position                                           |      Yes (measure, beat, staff)       | Limited (UI state only)  | Limited (UI state only)  |
+| Capability                                                     |                  MuseScore                  |          Dorico          |         Sibelius         |
+| -------------------------------------------------------------- | :-----------------------------------------: | :----------------------: | :----------------------: |
+| Execute commands (undo, navigation, barlines, rehearsal marks) |                     Yes                     |   Yes (~994 commands)    |   Yes (900+ commands)    |
+| Get application status                                         |                     Yes                     |           Yes            |           Yes            |
+| Get selection properties                                       |                     Yes                     |           Yes            |           Yes            |
+| Get flows and layouts                                          |                     N/A                     |           Yes            |         Unknown          |
+| Set barlines                                                   |      No (crashes 4.7.4–4.7.7; guarded)      |           Yes            |           Yes            |
+| Add rehearsal marks                                            |           Yes (with custom text)            | Yes (auto-numbered only) | Yes (auto-numbered only) |
+| Navigate to measure                                            |                     Yes                     |           Yes            |           Yes            |
+| Read note content                                              |     Yes (exportScore + MusicXML parse)      |            No            |            No            |
+| Set key signature / tempo                                      | No (corrupt insert in 4.7.4–4.7.7; guarded) |            No            |            No            |
+| Undo                                                           |      No (silent no-op in 4.7.4–4.7.7)       |           Yes            |           Yes            |
+| Export score snapshot (MusicXML)                               |              Yes (exportScore)              |            No            |            No            |
+| Read cursor position                                           |         Yes (measure, beat, staff)          | Limited (UI state only)  | Limited (UI state only)  |
 
 ### What the WebSocket API cannot do (and why)
 
@@ -290,7 +290,7 @@ All three supported applications use WebSocket for communication, but the protoc
 
 ### Ground-truth reads on MuseScore
 
-MuseScore 4's plugin cursor API cannot reliably report score contents (chords, voices, and anything past the first element of a measure are invisible to it), and several of its edit APIs fail silently. Reads therefore go through MuseScore's own exporter: the plugin's `exportScore` command snapshots the live score to MusicXML, which is parsed with music21 (`src/mcp_score/musicxml.py`). The committed live test suite (`tests/live/`) verifies every command against these snapshots; commands MuseScore Studio 4.7.4 cannot execute safely are guarded rather than left to crash or corrupt. See [agent-playbook.md](agent-playbook.md).
+MuseScore 4's plugin cursor API cannot reliably report score contents (chords, voices, and anything past the first element of a measure are invisible to it), and several of its edit APIs fail silently. Reads therefore go through MuseScore's own exporter: the plugin's `exportScore` command snapshots the live score to MusicXML, which is parsed with music21 (`src/mcp_score/musicxml.py`). The committed live test suite (`tests/live/`) verifies every command against these snapshots; commands MuseScore Studio 4.7.4–4.7.7 cannot execute safely are guarded rather than left to crash or corrupt. See [agent-playbook.md](agent-playbook.md).
 
 ### Server does not call LLMs
 

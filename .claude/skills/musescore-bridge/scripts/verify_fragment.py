@@ -168,13 +168,37 @@ def convert(exe, src, dst):
     return r.returncode
 
 
-def scan(path, from_measure=None, skip_opening_attributes=False):
+def measure_lengths(part):
+    """(measure, length in quarter notes) per bar, from the meter in force."""
+    beats, beat_type, out = 4, 4, []
+    for m in part.findall("measure"):
+        t = m.find("attributes/time")
+        if t is not None and t.findtext("beats") and t.findtext("beat-type"):
+            beats, beat_type = int(t.findtext("beats")), int(t.findtext("beat-type"))
+        out.append((m, beats * 4 / beat_type))
+    return out
+
+
+def total_length(path):
+    """Quarter-note length of a whole file -- the span a paste of it fills."""
     part = ET.parse(path).getroot().find("part")
-    ms = [
-        m
-        for m in part.findall("measure")
-        if from_measure is None or int(m.get("number")) >= from_measure
-    ]
+    return sum(ql for _, ql in measure_lengths(part))
+
+
+def scan(path, from_measure=None, skip_opening_attributes=False, span=None):
+    """Count FEATURES. With *span* (quarter notes), only the bars from
+    *from_measure* that the pasted material occupies are counted, however
+    it was re-barred -- not the rest of the target score, whose own final
+    barline or later changes would otherwise read as survivors."""
+    part = ET.parse(path).getroot().find("part")
+    ms, filled = [], 0.0
+    for m, ql in measure_lengths(part):
+        if from_measure is not None and int(m.get("number")) < from_measure:
+            continue
+        if span is not None and filled >= span - 1e-9:
+            break
+        ms.append(m)
+        filled += ql
     out = {}
     for name, xp in FEATURES.items():
         out[name] = sum(len(m.findall(xp)) for m in ms)
@@ -244,12 +268,18 @@ def main():
     if args.against:
         print(f"\n== landed audit ({args.against}, from bar {args.from_measure})")  # noqa: T201
         print(  # noqa: T201
-            "   (the fragment's opening clef/key/meter are excluded: they "
-            "state where it starts, they are not changes)"
+            "   (opening clef/key/meter are excluded on both sides: they "
+            "state where each starts, they are not changes; the target is "
+            "read only over the bars the paste fills)"
         )
         lost = report_diff(
             scan(args.file, skip_opening_attributes=True),
-            scan(args.against, args.from_measure),
+            scan(
+                args.against,
+                args.from_measure,
+                skip_opening_attributes=True,
+                span=total_length(args.file),
+            ),
         )
         if lost:
             print(  # noqa: T201

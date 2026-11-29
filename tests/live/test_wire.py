@@ -58,3 +58,22 @@ async def test_second_client_gets_own_reply_without_crosstalk(
             await asyncio.wait_for(idle.recv(), timeout=1.0)
     # The session bridge still works alongside the raw clients.
     assert await bridge.ping() is True
+
+
+async def test_request_id_is_echoed_and_absent_without_one() -> None:
+    """The bridge matches replies to requests by this id, so a late reply
+    to a timed-out request is never read as the answer to the next one
+    (plugin 0.4.8+)."""
+    tagged = await _roundtrip(json.dumps({"command": "ping", "id": "req-42"}))
+    assert tagged == {"result": "pong", "id": "req-42"}
+
+    untagged = await _roundtrip(json.dumps({"command": "ping"}))
+    assert untagged == {"result": "pong"}
+
+
+async def test_bridge_replies_reach_callers_without_the_id(
+    bridge: MuseScoreBridge,
+) -> None:
+    """The id is transport, not payload: tools must never see it."""
+    reply = await bridge.send_command("ping")
+    assert reply == {"result": "pong"}

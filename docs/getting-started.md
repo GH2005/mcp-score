@@ -90,7 +90,7 @@ For reading and modifying a score that's already open in MuseScore:
 
 All modifications happen immediately in MuseScore, and reads are
 ground-truth accurate (the live score is exported to MusicXML and
-parsed). Some operations are guarded because MuseScore Studio 4.7.4
+parsed). Some operations are guarded because MuseScore Studio 4.7.4–4.7.7
 cannot execute them safely (barlines, chord symbols, key signatures,
 tempo marks, undo) -- the tools explain this when asked. See the
 [agent playbook](agent-playbook.md) for the verified support matrix.

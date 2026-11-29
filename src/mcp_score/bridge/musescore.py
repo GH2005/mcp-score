@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import json
 import logging
+import time
 from typing import TYPE_CHECKING, Any
 
 import websockets
@@ -44,6 +46,17 @@ class MuseScoreBridge(ScoreBridge):
         self.host = host
         self.port = port
         self._connection: ClientConnection | None = None
+        self._request_ids = itertools.count(1)
+        # One request in flight per socket: replies carry no routing beyond
+        # the echoed id, and websockets forbids concurrent recv() calls.
+        self._lock = asyncio.Lock()
+        #: Requests that timed out and whose reply is still to come. While
+        #: any are outstanding the socket must not be closed (see
+        #: ``_send_locked``).
+        self._late: set[int] = set()
+        #: Sockets abandoned with replies still owed. Holding a reference
+        #: keeps them open; closing them would crash MuseScore.
+        self._orphans: list[ClientConnection] = []
 
     @property
     def application_name(self) -> str:
@@ -62,7 +75,11 @@ class MuseScoreBridge(ScoreBridge):
             True if connected successfully, False otherwise.
         """
         try:
-            self._connection = await websockets.connect(self.uri)
+            # No protocol keepalive: a plugin blocked behind a modal dialog
+            # cannot answer WebSocket pings, so the library would hang up
+            # mid-command -- the one thing that must not happen here (see
+            # _send_locked). Liveness is checked with the "ping" command.
+            self._connection = await websockets.connect(self.uri, ping_interval=None)
             logger.info("Connected to MuseScore at %s", self.uri)
             return True
         except (OSError, websockets.exceptions.WebSocketException) as exception:
@@ -73,31 +90,89 @@ class MuseScoreBridge(ScoreBridge):
             return False
 
     async def disconnect(self) -> None:
-        """Close the WebSocket connection."""
-        if self._connection is not None:
-            with contextlib.suppress(websockets.exceptions.WebSocketException, OSError):
-                await self._connection.close()
+        """Close the WebSocket connection.
+
+        If a timed-out request's reply is still owed, wait for it first;
+        if it never comes, abandon the socket open rather than close it --
+        MuseScore crashes when the plugin replies to a closed client.
+        """
+        async with self._lock:
+            connection = self._connection
+            if connection is None:
+                return
             self._connection = None
+            if self._late and not await self._drain_late(connection):
+                logger.warning(
+                    "Leaving the MuseScore socket open: replies to requests "
+                    "%s are still owed, and closing it would crash MuseScore",
+                    sorted(self._late),
+                )
+                self._orphans.append(connection)
+                self._late.clear()
+                return
+            with contextlib.suppress(websockets.exceptions.WebSocketException, OSError):
+                await connection.close()
             logger.info("Disconnected from MuseScore")
 
-    async def _send_raw(self, command_json: str) -> dict[str, Any]:
-        """Send a raw JSON command string over the active connection."""
+    async def _drain_late(self, connection: ClientConnection) -> bool:
+        """Read and discard owed late replies; True once none are owed."""
+        deadline = time.monotonic() + self.RECV_TIMEOUT
+        while self._late:
+            try:
+                raw = await asyncio.wait_for(
+                    connection.recv(), timeout=max(0.0, deadline - time.monotonic())
+                )
+            except TimeoutError:
+                return False
+            except websockets.exceptions.ConnectionClosed:
+                self._late.clear()
+                return True
+            with contextlib.suppress(json.JSONDecodeError, TypeError, AttributeError):
+                self._late.discard(json.loads(raw).get("id"))
+        return True
+
+    async def _send_raw(
+        self, command_json: str, request_id: int | None = None
+    ) -> dict[str, Any]:
+        """Send a raw JSON command string over the active connection.
+
+        With *request_id*, replies echoing a different id are late answers
+        to an earlier request that timed out; they are discarded and the
+        wait continues. A reply with no id (a plugin older than 0.4.8) is
+        accepted as the answer.
+
+        Raises:
+            TimeoutError: no matching reply within ``RECV_TIMEOUT``.
+        """
         connection = self._connection
         if connection is None:
             return {"error": "No active connection"}
 
         await connection.send(command_json)
-        response_raw = await asyncio.wait_for(
-            connection.recv(), timeout=self.RECV_TIMEOUT
-        )
-        if not isinstance(response_raw, str):
-            return {"error": "Received non-text response from MuseScore"}
-        logger.debug("Received: %s", response_raw)
-        try:
-            result: dict[str, Any] = json.loads(response_raw)
-        except json.JSONDecodeError as exception:
-            return {"error": f"Invalid JSON from MuseScore: {exception}"}
-        return result
+        deadline = time.monotonic() + self.RECV_TIMEOUT
+        while True:
+            response_raw = await asyncio.wait_for(
+                connection.recv(), timeout=max(0.0, deadline - time.monotonic())
+            )
+            if not isinstance(response_raw, str):
+                return {"error": "Received non-text response from MuseScore"}
+            logger.debug("Received: %s", response_raw)
+            try:
+                result: dict[str, Any] = json.loads(response_raw)
+            except json.JSONDecodeError as exception:
+                return {"error": f"Invalid JSON from MuseScore: {exception}"}
+            if not isinstance(result, dict):  # pyright: ignore[reportUnnecessaryIsInstance]
+                return {"error": "Received non-object JSON from MuseScore"}
+            reply_id = result.pop("id", None)
+            if (
+                request_id is not None
+                and reply_id is not None
+                and reply_id != request_id
+            ):
+                logger.warning("Discarding late reply to request %s", reply_id)
+                self._late.discard(reply_id)
+                continue
+            return result
 
     async def send_command(
         self, action: str, params: dict[str, Any] | None = None
@@ -114,24 +189,52 @@ class MuseScoreBridge(ScoreBridge):
         Returns:
             Parsed JSON response from MuseScore.
         """
-        if self._connection is None and not await self.connect():
-            return {"error": f"Cannot connect to MuseScore at {self.uri}"}
-
-        command: dict[str, Any] = {"command": action}
+        request_id = next(self._request_ids)
+        command: dict[str, Any] = {"command": action, "id": request_id}
         if params is not None:
             command["params"] = params
 
         command_json = json.dumps(command)
         logger.debug("Sending: %s", command_json)
 
+        async with self._lock:
+            if self._connection is None and not await self.connect():
+                return {"error": f"Cannot connect to MuseScore at {self.uri}"}
+            return await self._send_locked(action, command_json, request_id)
+
+    async def _send_locked(
+        self, action: str, command_json: str, request_id: int
+    ) -> dict[str, Any]:
         try:
-            return await self._send_raw(command_json)
+            return await self._send_raw(command_json, request_id)
+        except TimeoutError:
+            # Do NOT hang up and do NOT re-send. The plugin is still working
+            # on the command (typically blocked behind a modal dialog in
+            # MuseScore) and will reply when it finishes. If this socket is
+            # closed by then, MuseScore 4.7.7 asserts in
+            # WebSocketServerApi::send and the application dies, taking
+            # unsaved work with it; a re-send would also apply a mutating
+            # command twice. Keep the socket: the late reply carries the
+            # old id and is discarded by the next request.
+            logger.warning("No reply to %s within %ss", action, self.RECV_TIMEOUT)
+            self._late.add(request_id)
+            return {
+                "error": (
+                    f"MuseScore did not answer {action!r} within "
+                    f"{self.RECV_TIMEOUT:g}s. The command may still be running "
+                    "-- check MuseScore for an open dialog. The connection is "
+                    "kept open on purpose (closing it now would crash "
+                    "MuseScore when the late reply arrives); verify the score "
+                    "before repeating the command."
+                )
+            }
         except (
             websockets.exceptions.ConnectionClosed,
             websockets.exceptions.WebSocketException,
-            TimeoutError,
         ):
             logger.warning("Connection lost, attempting reconnect...")
+            # The old socket is gone, so no reply can be owed on it.
+            self._late.clear()
             with contextlib.suppress(websockets.exceptions.WebSocketException, OSError):
                 if self._connection is not None:
                     await self._connection.close()
@@ -141,7 +244,7 @@ class MuseScoreBridge(ScoreBridge):
 
             # Retry the command once after reconnecting.
             try:
-                return await self._send_raw(command_json)
+                return await self._send_raw(command_json, request_id)
             except Exception as exception:  # noqa: BLE001
                 return {"error": f"Command failed after reconnect: {exception}"}
 
@@ -310,7 +413,7 @@ class MuseScoreBridge(ScoreBridge):
                 bass, bass8vb, percussion.
             subtype: Raw MuseScore ClefType integer, for variants the
                 named table does not cover (treble is 0 and bass is 20 in
-                MuseScore Studio 4.7.4; the values shift between
+                MuseScore Studio 4.7.4-4.7.7; the values shift between
                 versions). Takes precedence over *clef_type*.
         """
         params: dict[str, Any] = {}

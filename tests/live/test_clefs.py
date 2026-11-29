@@ -190,7 +190,7 @@ async def test_set_clef_mid_measure_lands_after_the_note(
 async def test_remove_clef_is_refused_as_unsupported(
     bridge: MuseScoreBridge,
 ) -> None:
-    """Clef deletion is impossible in MuseScore Studio 4.7.4.
+    """Clef deletion is impossible in MuseScore Studio 4.7.4-4.7.7.
 
     Score-level removal does not exist and selection.select() returns
     false for a Clef, so the command refuses instead of pretending.
