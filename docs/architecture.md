@@ -160,10 +160,12 @@ src/mcp_score/
   tools/
     __init__.py         Shared helpers: connected_bridge(), to_json(), etc.
     connection.py       8 tools: connect/disconnect MuseScore, Dorico & Sibelius, ping, info
-    analysis.py         4 tools: read_passage, get_measure_content,
-                                 get_selection_properties, export_live_score
-    manipulation.py     11 tools: rehearsal marks, notes, time signatures, measures,
-                                 sequences, spelling, voices, undo + guarded chords/barlines/keys/tempo
+    analysis.py         6 tools: ground-truth reads and export, realize_harmony,
+                                 analyze_passage
+    manipulation.py     15 tools: notes, rehearsal marks, time signatures, measures,
+                                 sequences, clefs, transposition, transformations,
+                                 undo + guarded chords/barlines/keys/tempo
+    composition.py      2 tools: voice_progression, realize_ornament (pure theory)
   musicxml.py           MusicXML parsing/diffing (ground-truth read path)
   theory.py             music21 theory: spelling, realization, analysis
   bridge/
@@ -199,7 +201,7 @@ Provides subcommands: `serve` (default, runs MCP server), `run` (execute a Pytho
 
 ### `server.py` -- MCP server
 
-Imports the three tool modules (connection, analysis, manipulation) to register their `@mcp.tool()` decorators, then exposes the `main()` function. Called by `cli.py serve`.
+Imports the four tool modules (connection, analysis, manipulation, composition) to register their `@mcp.tool()` decorators, then exposes the `main()` function. Called by `cli.py serve`.
 
 ### `bridge/base.py` -- abstract interface
 
@@ -207,7 +209,7 @@ Imports the three tool modules (connection, analysis, manipulation) to register 
 
 ### `bridge/musescore.py` -- MuseScore bridge
 
-`MuseScoreBridge(ScoreBridge)` connects to the MuseScore QML plugin. Features auto-connect on first command, automatic reconnect on connection loss, and typed convenience methods for all plugin commands.
+`MuseScoreBridge(ScoreBridge)` connects to the MuseScore QML plugin. Features auto-connect on first command, automatic reconnect on connection loss, and typed convenience methods for all plugin commands. It never hangs up on a reply that is still owed: a timeout keeps the socket and never re-sends, requests carry an `id` so a late reply is discarded rather than misread, and protocol keepalive is off. MuseScore 4.7.7 exits when the plugin replies to a client that has gone.
 
 ### `bridge/remote_control.py` -- shared Remote Control protocol
 
@@ -225,7 +227,9 @@ Imports the three tool modules (connection, analysis, manipulation) to register 
 
 Manages which bridge is active. `get_active_bridge()` returns the current bridge; `set_active_bridge()` switches it. Connection tools call these to manage the active bridge lifecycle.
 
-## MCP tools (23 total)
+## MCP tools (31 total)
+
+Grouped by the module that defines them. [reference.md](reference.md) documents every parameter.
 
 ### Connection (8 tools)
 
@@ -240,7 +244,7 @@ Manages which bridge is active. `get_active_bridge()` returns the current bridge
 | `get_live_score_info`       | Get info about the open score (any app)        |
 | `ping_score_app`            | Check if connected app is responsive (any app) |
 
-### Analysis (4 tools)
+### Analysis (6 tools)
 
 | Tool                       | Purpose                                              |
 | -------------------------- | ---------------------------------------------------- |
@@ -248,24 +252,35 @@ Manages which bridge is active. `get_active_bridge()` returns the current bridge
 | `get_measure_content`      | Read a specific measure and staff (ground truth)     |
 | `get_selection_properties` | Get properties of the current selection              |
 | `export_live_score`        | Snapshot the live score to a file (MuseScore)        |
+| `realize_harmony`          | Roman numeral / chord symbol to spelled pitches      |
+| `analyze_passage`          | Advisory: key, harmony, voice leading, ambitus       |
 
-### Manipulation (11 tools)
+### Manipulation (15 tools)
 
-| Tool                      | Purpose                                               |
-| ------------------------- | ----------------------------------------------------- |
-| `add_live_rehearsal_mark` | Add a rehearsal mark                                  |
-| `add_live_notes`          | Write a run of notes atomically (MuseScore)           |
-| `set_live_time_signature` | Set the time signature (MuseScore)                    |
-| `append_live_measures`    | Append empty measures (MuseScore)                     |
-| `process_live_sequence`   | Batch plugin actions in one undo group (MuseScore)    |
-| `transpose_passage`       | Transpose, spelled with music21 (MuseScore)           |
-| `realize_harmony`         | Roman numeral / chord symbol to spelled pitches       |
-| `analyze_passage`         | Advisory: key, harmony, voice leading, ambitus        |
-| `add_live_chord_symbol`   | Add a chord symbol (guarded on MuseScore: crash)      |
-| `set_live_barline`        | Set a barline type (guarded on MuseScore: crash)      |
-| `set_live_key_signature`  | Set the key signature (guarded on MuseScore: corrupt) |
-| `set_live_tempo`          | Set the tempo (guarded on MuseScore: corrupt)         |
-| `undo_last_action`        | Undo the last action (silent no-op on MuseScore)      |
+| Tool                      | Purpose                                                      |
+| ------------------------- | ------------------------------------------------------------ |
+| `add_live_notes`          | Write a run of notes atomically (MuseScore)                  |
+| `process_live_sequence`   | Batch plugin actions in one undo group (MuseScore)           |
+| `add_live_rehearsal_mark` | Add a rehearsal mark                                         |
+| `set_live_time_signature` | Set the time signature (MuseScore)                           |
+| `append_live_measures`    | Append empty measures (MuseScore)                            |
+| `transpose_passage`       | Transpose chromatically or diatonically, spelled (MuseScore) |
+| `transform_passage`       | Invert, retrograde, or sequence a passage (MuseScore)        |
+| `get_live_clefs`          | List clefs, including mid-measure changes (MuseScore)        |
+| `set_live_clef`           | Set or overwrite a clef (MuseScore)                          |
+| `remove_live_clefs`       | Always refuses: clefs cannot be deleted from a plugin        |
+| `add_live_chord_symbol`   | Add a chord symbol (guarded on MuseScore: crash)             |
+| `set_live_barline`        | Set a barline type (guarded on MuseScore: crash)             |
+| `set_live_key_signature`  | Set the key signature (guarded on MuseScore: corrupt)        |
+| `set_live_tempo`          | Set the tempo (guarded on MuseScore: corrupt)                |
+| `undo_last_action`        | Undo the last action (silent no-op on MuseScore)             |
+
+### Composition (2 tools)
+
+| Tool                | Purpose                                                   |
+| ------------------- | --------------------------------------------------------- |
+| `voice_progression` | Voice a progression into parts by the classical rules     |
+| `realize_ornament`  | Write out a trill, mordent, or turn as the notes it means |
 
 ## Key design decisions
 
