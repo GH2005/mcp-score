@@ -4,7 +4,7 @@
 
 Score generation is handled by the `score-generate` Claude Code skill (not MCP tools). See the [skill documentation](../README.md#score-generation-skill) for usage.
 
-The MCP server provides 25 tools across 3 categories for live score manipulation. All tools work with any connected application — MuseScore, Dorico, or Sibelius — though some operations are limited or unavailable depending on what the application's API can execute safely. For MuseScore, the [agent playbook](agent-playbook.md) is the verified support matrix: several commands are guarded because MuseScore Studio 4.7.4 crashes or silently corrupts the score when they run.
+The MCP server provides 25 tools across 3 categories for live score manipulation. All tools work with any connected application — MuseScore, Dorico, or Sibelius — though some operations are limited or unavailable depending on what the application's API can execute safely. For MuseScore, the [agent playbook](agent-playbook.md) is the verified support matrix: several commands are guarded because MuseScore Studio 4.7.4–4.7.7 crashes or silently corrupts the score when they run.
 
 ## Connection tools (8)
 
@@ -96,10 +96,10 @@ Accurate with MuseScore. When connected to Dorico or Sibelius, the response incl
 
 Export a snapshot of the live score to a file (MuseScore only). Captures the in-memory score including unsaved edits without touching the user's file — the ground-truth read path.
 
-| Parameter | Type          | Default      | Description                                                                                                   |
-| --------- | ------------- | ------------ | ------------------------------------------------------------------------------------------------------------- |
-| `path`    | `str \| None` | `None`       | Absolute output path. Defaults to a unique file in the system temp directory (the reply contains the path).   |
-| `format`  | `str`         | `"musicxml"` | One of `musicxml`, `mxl`, `xml`, `pdf`, `mid`, `midi`. `mscz` is rejected (broken in MuseScore Studio 4.7.4). |
+| Parameter | Type          | Default      | Description                                                                                                         |
+| --------- | ------------- | ------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `path`    | `str \| None` | `None`       | Absolute output path. Defaults to a unique file in the system temp directory (the reply contains the path).         |
+| `format`  | `str`         | `"musicxml"` | One of `musicxml`, `mxl`, `xml`, `pdf`, `mid`, `midi`. `mscz` is rejected (broken in MuseScore Studio 4.7.4–4.7.7). |
 
 ### `get_selection_properties`
 
@@ -143,7 +143,7 @@ Treat the output as observations to weigh, not corrections to apply: parallel fi
 
 Modify the live score in the connected application. All manipulation tools require an active connection.
 
-**MuseScore limitations (verified against MuseScore Studio 4.7.4):** some plugin commands crash MuseScore outright or silently insert corrupt elements, so the corresponding tools refuse MuseScore connections with an explanatory error:
+**MuseScore limitations (verified against MuseScore Studio 4.7.4–4.7.7):** some plugin commands crash MuseScore outright or silently insert corrupt elements, so the corresponding tools refuse MuseScore connections with an explanatory error:
 
 - `set_live_barline` and `add_live_chord_symbol` — the plugin command **crashes MuseScore**; guarded.
 - `set_live_key_signature` and `set_live_tempo` — the plugin inserts a **corrupt element** (wrong key / empty tempo mark); guarded.
@@ -176,7 +176,7 @@ Add a chord symbol at the start of the specified measure.
 | `measure` | `int` | Measure number (1-indexed)                     |
 | `symbol`  | `str` | Chord symbol (e.g. `"Cmaj7"`, `"Dm7"`, `"G7"`) |
 
-Not supported with any connected application today: Dorico/Sibelius require popover input their API cannot provide, and the MuseScore plugin command crashes MuseScore Studio 4.7.4 (guarded).
+Not supported with any connected application today: Dorico/Sibelius require popover input their API cannot provide, and the MuseScore plugin command crashes MuseScore Studio 4.7.4–4.7.7 (guarded).
 
 ### `set_live_barline`
 
@@ -187,7 +187,7 @@ Set a barline type at the end of the specified measure.
 | `measure`      | `int` | Measure number (1-indexed)                                   |
 | `barline_type` | `str` | One of `"double"`, `"final"`, `"startRepeat"`, `"endRepeat"` |
 
-Works with Dorico and Sibelius. Disabled for MuseScore (the plugin command crashes MuseScore Studio 4.7.4).
+Works with Dorico and Sibelius. Disabled for MuseScore (the plugin command crashes MuseScore Studio 4.7.4–4.7.7).
 
 ### `set_live_key_signature`
 
@@ -198,7 +198,7 @@ Set the key signature at the specified measure.
 | `measure` | `int` | Measure number (1-indexed)                                                           |
 | `fifths`  | `int` | Sharps (positive) or flats (negative): `0` = C major, `2` = D major, `-3` = Eb major |
 
-Not supported with any connected application today: Dorico/Sibelius require popover input their API cannot provide, and MuseScore Studio 4.7.4 inserts a corrupt key signature (guarded).
+Not supported with any connected application today: Dorico/Sibelius require popover input their API cannot provide, and MuseScore Studio 4.7.4–4.7.7 inserts a corrupt key signature (guarded).
 
 ### `set_live_tempo`
 
@@ -210,7 +210,7 @@ Set the tempo at the specified measure.
 | `bpm`     | `int`         | (required) | Beats per minute                                    |
 | `text`    | `str \| None` | `None`     | Optional display text (e.g. `"Swing"`, `"Allegro"`) |
 
-Not supported with any connected application today: Dorico/Sibelius require popover input their API cannot provide, and MuseScore Studio 4.7.4 inserts an empty tempo mark (guarded).
+Not supported with any connected application today: Dorico/Sibelius require popover input their API cannot provide, and MuseScore Studio 4.7.4–4.7.7 inserts an empty tempo mark (guarded).
 
 ### `transpose_passage`
 
@@ -230,7 +230,7 @@ MuseScore only. Reads a MusicXML snapshot, computes each new pitch **and its spe
 
 Undo the last action in the connected score application. No parameters.
 
-**Broken with MuseScore** (Studio 4.7.4): the reply says ok but nothing is undone — the plugin-context undo is a no-op. Verify edits with `read_passage` and correct mistakes with explicit edits instead. Works with Dorico and Sibelius via their `Edit.Undo` command.
+**Broken with MuseScore** (Studio 4.7.4–4.7.7): the reply says ok but nothing is undone — the plugin-context undo is a no-op. Verify edits with `read_passage` and correct mistakes with explicit edits instead. Works with Dorico and Sibelius via their `Edit.Undo` command.
 
 ### `set_live_time_signature`
 
@@ -272,7 +272,7 @@ Each entry carries an optional duration (`"numerator"`, `"denominator"`) plus on
 
 Execute a batch of plugin actions in one undo group (MuseScore only). Each step is `{"action": <name>, "params": {...}}`; supported actions: `ping`, `goToMeasure`, `goToStaff`, `addNote`, `addRest`, `addRehearsalMark`, `setTimeSignature`, `appendMeasures`, `selectCurrentMeasure`, `selectCustomRange`. Steps naming crash- or corruption-prone actions are rejected.
 
-Note: rollback on failure is broken in MuseScore Studio 4.7.4 (the plugin undo is a no-op), so steps before a failure stay applied; the reply carries `failedIndex`/`failedAction`.
+Note: rollback on failure is broken in MuseScore Studio 4.7.4–4.7.7 (the plugin undo is a no-op), so steps before a failure stay applied; the reply carries `failedIndex`/`failedAction`.
 
 | Parameter | Type         | Description                                  |
 | --------- | ------------ | -------------------------------------------- |

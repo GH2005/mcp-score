@@ -1169,6 +1169,50 @@ class TestNavigationErrorHandling:
         assert "out of range" in result["error"]
         mock_bridge.set_pitches.assert_not_called()
 
+    @pytest.mark.anyio()
+    async def test_rehearsal_mark_with_refused_measure_writes_nothing(self) -> None:
+        """A refused goToMeasure leaves the cursor where it was. Writing
+        anyway put the mark in that bar and reported success (seen live:
+        a request for bar 9999 landed in bar 116)."""
+        from mcp_score.tools.manipulation import add_live_rehearsal_mark
+
+        mock_bridge = AsyncMock(spec=MuseScoreBridge)
+        mock_bridge.is_connected = True
+        mock_bridge.go_to_measure = AsyncMock(
+            return_value={"error": "Measure 9999 out of range (1-116)"}
+        )
+
+        with patch("mcp_score.tools.get_active_bridge", return_value=mock_bridge):
+            result = json.loads(await add_live_rehearsal_mark(9999, "Z"))
+
+        assert "out of range" in result["error"]
+        mock_bridge.add_rehearsal_mark.assert_not_called()
+
+    @pytest.mark.anyio()
+    @pytest.mark.parametrize(
+        ("staff_reply", "measure_reply"),
+        [
+            ({"error": "Staff 7 out of range (0-1)"}, {"result": "ok"}),
+            ({"result": "ok"}, {"error": "Measure 9999 out of range (1-116)"}),
+        ],
+        ids=["staff-refused", "measure-refused"],
+    )
+    async def test_set_clef_with_refused_navigation_writes_nothing(
+        self, staff_reply: dict[str, str], measure_reply: dict[str, str]
+    ) -> None:
+        from mcp_score.tools.manipulation import set_live_clef
+
+        mock_bridge = AsyncMock(spec=MuseScoreBridge)
+        mock_bridge.is_connected = True
+        mock_bridge.go_to_staff = AsyncMock(return_value=staff_reply)
+        mock_bridge.go_to_measure = AsyncMock(return_value=measure_reply)
+
+        with patch("mcp_score.tools.get_active_bridge", return_value=mock_bridge):
+            result = json.loads(await set_live_clef(9999, "bass", staff=7))
+
+        assert "out of range" in result["error"]
+        mock_bridge.set_clef.assert_not_called()
+
 
 class TestSpelledWriting:
     """add_live_notes: spelled names, chords, rests, and voices."""
@@ -1899,9 +1943,10 @@ class TestClefTools:
         mock_bridge.set_clef = AsyncMock(return_value={"result": {"type": "bass"}})
         calls: list[str] = []
 
-        def record(label: str) -> Callable[..., None]:
-            def _record(*_args: object, **_kwargs: object) -> None:
+        def record(label: str) -> Callable[..., dict[str, str]]:
+            def _record(*_args: object, **_kwargs: object) -> dict[str, str]:
                 calls.append(label)
+                return {"result": "ok"}
 
             return _record
 
@@ -1918,7 +1963,7 @@ class TestClefTools:
 
     @pytest.mark.anyio()
     async def test_remove_live_clefs_refuses_and_never_reaches_musescore(self) -> None:
-        """Clef deletion is impossible in MuseScore Studio 4.7.4.
+        """Clef deletion is impossible in MuseScore Studio 4.7.4-4.7.7.
 
         The tool must refuse up front rather than send a command that
         cannot succeed: the plugin's reply to a failed removal looks

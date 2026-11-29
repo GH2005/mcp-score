@@ -18,25 +18,25 @@ from mcp_score.tools import (
 
 __all__: list[str] = []
 
-#: Plugin commands that crash MuseScore Studio 4.7.4 outright (the
+#: Plugin commands that crash MuseScore Studio 4.7.4-4.7.7 outright (the
 #: newElement + cursor.add pattern is fatal for these element types).
 #: Blocked server-side until the plugin reimplements them safely.
 _CRASHING_ACTIONS = frozenset({"setBarline", "addChordSymbol", "addDynamic"})
 
-#: Plugin commands that silently write corrupt data in MuseScore 4.7.4
+#: Plugin commands that silently write corrupt data in MuseScore 4.7.4-4.7.7
 #: (cursor.add clones the element and the clone loses/garbles the values).
 _CORRUPTING_ACTIONS = frozenset({"setKeySignature", "setTempo"})
 
 _CRASH_GUARD_ERROR = (
     "{action} is temporarily disabled for MuseScore: the plugin command "
-    "crashes MuseScore Studio 4.7.4 outright (verified 2026-07-18). A safe "
+    "crashes MuseScore Studio 4.7.4-4.7.7 outright (verified 2026-07-18). A safe "
     "reimplementation is planned; until then this guard protects the "
     "running MuseScore instance."
 )
 
 _CORRUPTION_GUARD_ERROR = (
     "{action} is disabled for MuseScore: cursor.add clones and corrupts "
-    "the element in MuseScore Studio 4.7.4 (every inserted key signature "
+    "the element in MuseScore Studio 4.7.4-4.7.7 (every inserted key signature "
     "exports as fifths=-8 and tempo text exports empty, regardless of the "
     "values written -- verified 2026-07-19). The command would silently "
     "write garbage into the score."
@@ -58,12 +58,12 @@ _CLEF_TYPES = frozenset(
     }
 )
 
-#: Clef deletion has no implementation in MuseScore Studio 4.7.4: the
+#: Clef deletion has no implementation in MuseScore Studio 4.7.4-4.7.7: the
 #: plugin API exposes no element removal, and the selection route cannot
 #: substitute because selection.select() rejects a Clef. Verified
 #: 2026-07-27 against plugin 0.4.5 -- see the playbook's broken table.
 _CLEF_REMOVAL_UNSUPPORTED = (
-    "Clefs cannot be removed through MuseScore Studio 4.7.4's plugin API: "
+    "Clefs cannot be removed through MuseScore Studio 4.7.4-4.7.7's plugin API: "
     "there is no element-removal call (curScore.removeElement and friends "
     "are undefined), and selecting a clef to delete it does not work "
     "either (selection.select() returns false for a Clef, leaving "
@@ -103,7 +103,9 @@ async def add_live_rehearsal_mark(measure: int, text: str) -> str:
     if error := check_measure(measure):
         return error
 
-    await bridge.go_to_measure(measure)
+    navigation_result = await bridge.go_to_measure(measure)
+    if "error" in navigation_result:
+        return to_json(navigation_result)
     result = await bridge.add_rehearsal_mark(text)
     return to_json(result)
 
@@ -113,7 +115,7 @@ async def add_live_chord_symbol(measure: int, symbol: str) -> str:
     """Add a chord symbol in the live score.
 
     Currently disabled for MuseScore: the underlying plugin command
-    crashes MuseScore Studio 4.7.4.
+    crashes MuseScore Studio 4.7.4-4.7.7.
 
     Args:
         measure: Measure number (1-indexed).
@@ -129,7 +131,9 @@ async def add_live_chord_symbol(measure: int, symbol: str) -> str:
             {"error": _CRASH_GUARD_ERROR.format(action="add_live_chord_symbol")}
         )
 
-    await bridge.go_to_measure(measure)
+    navigation_result = await bridge.go_to_measure(measure)
+    if "error" in navigation_result:
+        return to_json(navigation_result)
     result = await bridge.add_chord_symbol(symbol)
     return to_json(result)
 
@@ -139,7 +143,7 @@ async def set_live_barline(measure: int, barline_type: str) -> str:
     """Set a barline type in the live score.
 
     Currently disabled for MuseScore: the underlying plugin command
-    crashes MuseScore Studio 4.7.4.
+    crashes MuseScore Studio 4.7.4-4.7.7.
 
     Args:
         measure: Measure number (1-indexed).
@@ -153,7 +157,9 @@ async def set_live_barline(measure: int, barline_type: str) -> str:
     if isinstance(bridge, MuseScoreBridge):
         return to_json({"error": _CRASH_GUARD_ERROR.format(action="set_live_barline")})
 
-    await bridge.go_to_measure(measure)
+    navigation_result = await bridge.go_to_measure(measure)
+    if "error" in navigation_result:
+        return to_json(navigation_result)
     result = await bridge.set_barline(barline_type)
     return to_json(result)
 
@@ -163,7 +169,7 @@ async def set_live_key_signature(measure: int, fifths: int) -> str:
     """Set the key signature in the live score.
 
     Currently disabled for MuseScore: the plugin inserts a corrupt key
-    signature (MuseScore 4.7.4 API limitation).
+    signature (MuseScore 4.7.4-4.7.7 API limitation).
 
     Args:
         measure: Measure number (1-indexed).
@@ -180,7 +186,9 @@ async def set_live_key_signature(measure: int, fifths: int) -> str:
             {"error": _CORRUPTION_GUARD_ERROR.format(action="set_live_key_signature")}
         )
 
-    await bridge.go_to_measure(measure)
+    navigation_result = await bridge.go_to_measure(measure)
+    if "error" in navigation_result:
+        return to_json(navigation_result)
     result = await bridge.set_key_signature(fifths)
     return to_json(result)
 
@@ -190,7 +198,7 @@ async def set_live_tempo(measure: int, bpm: int, text: str | None = None) -> str
     """Set the tempo in the live score.
 
     Currently disabled for MuseScore: the plugin inserts an empty tempo
-    mark (MuseScore 4.7.4 API limitation).
+    mark (MuseScore 4.7.4-4.7.7 API limitation).
 
     Args:
         measure: Measure number (1-indexed).
@@ -207,7 +215,9 @@ async def set_live_tempo(measure: int, bpm: int, text: str | None = None) -> str
             {"error": _CORRUPTION_GUARD_ERROR.format(action="set_live_tempo")}
         )
 
-    await bridge.go_to_measure(measure)
+    navigation_result = await bridge.go_to_measure(measure)
+    if "error" in navigation_result:
+        return to_json(navigation_result)
     result = await bridge.set_tempo(bpm, text)
     return to_json(result)
 
@@ -274,8 +284,14 @@ async def set_live_clef(
         )
     assert isinstance(bridge, MuseScoreBridge)
 
-    await bridge.go_to_staff(staff)
-    await bridge.go_to_measure(measure)
+    # A refused move leaves the cursor where it was, and the write would
+    # land there and report success -- so stop on the first refusal.
+    navigation_result = await bridge.go_to_staff(staff)
+    if "error" in navigation_result:
+        return to_json(navigation_result)
+    navigation_result = await bridge.go_to_measure(measure)
+    if "error" in navigation_result:
+        return to_json(navigation_result)
     result = await bridge.set_clef(clef_type)
     return to_json(result)
 
@@ -290,7 +306,7 @@ async def remove_live_clefs(
 ) -> str:
     """Remove clefs from the live score.
 
-    Not possible in MuseScore Studio 4.7.4 — this tool refuses and
+    Not possible in MuseScore Studio 4.7.4-4.7.7 — this tool refuses and
     explains the two routes that do work. Deleting a clef needs an
     element-removal API the plugin interface does not provide.
 
@@ -1000,13 +1016,20 @@ async def process_live_sequence(steps: list[dict[str, Any]]) -> str:
     """Execute a batch of plugin actions in one undo group (MuseScore only).
 
     Each step is {"action": <name>, "params": {...}}. Supported actions:
-    ping, goToMeasure, goToStaff, addNote, addRehearsalMark,
-    setKeySignature, setTimeSignature, setTempo, appendMeasures,
-    selectCurrentMeasure, selectCustomRange, transpose.
+    ping, goToMeasure, goToStaff, addNote, addRest, addRehearsalMark,
+    setTimeSignature, setClef, appendMeasures, selectCurrentMeasure,
+    selectCustomRange. Refused before anything is sent: setBarline,
+    addChordSymbol, addDynamic (they crash MuseScore) and setKeySignature,
+    setTempo (they write corrupt elements). removeClef is refused by the
+    plugin -- clefs cannot be deleted, only overwritten with setClef.
+
+    addNote/addRest replies carry ``measure`` (where the event was
+    written) and ``cursorMeasure`` (where the cursor moved to); the two
+    differ when an event fills the last beat of a bar.
 
     On a failed step the reply carries failedIndex/failedAction. Note:
-    rollback is currently broken in MuseScore Studio 4.7.4 (the plugin's
-    undo is a no-op), so steps before the failure stay applied.
+    rollback is broken in MuseScore Studio 4.7.4-4.7.7 (the
+    plugin's undo is a no-op), so steps before the failure stay applied.
 
     Args:
         steps: Ordered list of {"action", "params"} dicts.

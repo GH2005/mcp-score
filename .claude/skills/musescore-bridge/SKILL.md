@@ -64,7 +64,7 @@ description: >
   "undo in MuseScore", "MuseScore plugin", "mcp-score-bridge",
   "live score manipulation".
   Several of these commands crash or silently corrupt MuseScore Studio
-  4.7.4 if called the wrong way -- read this before guessing at
+  4.7.4–4.7.7 if called the wrong way -- read this before guessing at
   parameters.
 metadata:
   version: "2.0"
@@ -196,7 +196,12 @@ playbook; the playbook carries the full detail and the reasoning.
 
 1. **Never use `format: "mscz"`** in `export_live_score` / `exportScore`.
    It writes a 0-byte file, never replies, and blocks MuseScore with a
-   modal dialog the user must dismiss by hand. Use `"musicxml"`.
+   Retry/Abort error dialog the user must dismiss by hand. Use
+   `"musicxml"`. More generally, **never hang up on a reply that is still
+   owed**: if the plugin answers a client that has disconnected,
+   MuseScore 4.7.7 exits on an internal assertion and takes the unsaved
+   score with it. The MCP tools already keep the socket open; a raw wire
+   script must wait for every reply, however long it takes.
 2. **Write notes by name, not by MIDI number.** `add_live_notes` takes
    `{"name": "E-4"}` and `{"chord": [...]}`; a bare `pitch` makes
    MuseScore guess the spelling from the key signature, and an ascending
@@ -211,7 +216,7 @@ playbook; the playbook carries the full detail and the reasoning.
    crash or corrupt MuseScore — use it only against a disposable,
    already-saved test score with the user's explicit go-ahead.
 4. **`undo_last_action` / wire `undo` reports success but does nothing**
-   in MuseScore Studio 4.7.4. Never rely on it — make an explicit
+   in MuseScore Studio 4.7.4–4.7.7. Never rely on it — make an explicit
    corrective edit and confirm it with a read.
 5. **Never trust a mutating command's reply as proof the edit landed.**
    Confirm with an export-backed read (`read_passage` /

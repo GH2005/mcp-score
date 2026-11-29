@@ -20,7 +20,7 @@ QUARTER = {"numerator": 1, "denominator": 4}
 
 XFAIL_UNDO = pytest.mark.xfail(
     reason="cmd('undo') is a silent no-op from the dock-plugin context in "
-    "MuseScore 4.7.4: the plugin reports ok but the edit stays in the "
+    "MuseScore 4.7.4-4.7.7: the plugin reports ok but the edit stays in the "
     "score. Fix planned (PR5).",
     strict=True,
 )

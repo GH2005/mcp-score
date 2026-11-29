@@ -81,11 +81,19 @@ comm -23 <(sed -n 's/.*case "\([A-Za-z]*\)":[[:space:]]*return handle.*/\1/p' $Q
 ```
 
 Record the three lists as the campaign checklist before touching anything.
-Counts last re-derived 2026-08-24 against plugin 0.4.5: 26 wire commands,
-17 sequence actions, 31 MCP tools. Treat those as a staleness signal, not
+Counts last re-derived 2026-11-28 against plugin 0.4.8: 26 wire commands,
+17 sequence actions, 31 MCP tools (unchanged since 0.4.5). Treat those as a staleness signal, not
 as the answer — re-derive them. (They drift fast: the previous figures
 here, 23/15/28 at plugin 0.3.0, were wrong on all three by the time
 anyone looked.)
+
+**The asymmetry runs through the guards too.** The sequence switch is a
+second implementation of each command, so a refusal written in a
+top-level `handle…` function does not protect the sequence path. Until
+plugin 0.4.7 the crashing markings were refused at the top level and
+reached the crash straight through a raw `processSequence`; only the
+Python tool's deny-list stood in front of them. `tests/test_plugin_contract.py`
+now pins this statically — extend it when a new guard appears.
 
 **Musical logic belongs in Python, not QML.** The plugin is deliberately
 theory-free: it stores pitches and spellings (tpc integers) that
@@ -127,6 +135,23 @@ Work the Phase 1 checklist item by item. For each:
 - Anything already known-fatal (crashes or corrupts) stays behind its
   guard. Only probe it on a disposable, **already-saved** score with the
   user's explicit go-ahead, and warn them a crash is the likely outcome.
+  Batch these probes just before a restart you need anyway (e.g. after a
+  QML edit) — a crash then costs nothing extra.
+- **A probe that can block must outlive the block.** A command held up
+  by a modal dialog (`mscz` export raises one) replies only after a human
+  dismisses it, and if the client has gone by then MuseScore 4.7.7 exits
+  on an assertion in `WebSocketServerApi::send`. A throwaway script that
+  times out and exits closes its socket on the way out, whatever the
+  bridge's own safeguards are. Run such a probe in the background with no
+  overall time limit, tell the user to dismiss the dialog, and wait for
+  the reply. While a dialog is up, other commands may be served or may queue
+  behind it (both observed on 4.7.7), and a second blocking probe can stack
+  a second dialog.
+- **Probe the guarded wire path too**, not only the tool: every input a
+  tool validates in Python is unguarded on the wire (an out-of-range
+  measure used to make `add_live_rehearsal_mark` write into whatever bar
+  the cursor was in and report success, because the tool ignored the
+  refused `goToMeasure` reply).
 
 Classify each surface: **works** / **broken** (record the exact failure
 mode and how it presents) / **missing**. That classification is the input
@@ -163,7 +188,10 @@ uv run python "$V" /tmp/paste.musicxml --against /tmp/after.musicxml --from-meas
   MuseScore's own converter, so no human and no open score is needed.
   Exit 0 plus a clean round-trip diff means the importer still behaves.
 - **(B) needs the user** to press Ctrl+V; there is no plugin API for
-  paste. Ask, then audit what landed. The survival split to expect:
+  paste. Ask, then audit what landed. Set the target bar's meter to the
+  fragment's opening meter first (`set_live_time_signature`); paste into a
+  fresh score, because the live suite leaves a corrupt `fifths=-8` key
+  signature behind that respells everything after it. The survival split to expect:
   note- and staff-attached markings survive; measure- and system-level
   ones (key, meter, repeats, voltas, barline styles, rehearsal marks,
   tempo marks, dashed lines) do not.

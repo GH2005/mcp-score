@@ -8,7 +8,8 @@ understands.
     python notation_probe.py [OUT.musicxml]
     python ../../musescore-bridge/scripts/verify_fragment.py OUT.musicxml
 
-Last run: MuseScore Studio 4.7.4 -- all but four constructs survived intact.
+Last run: MuseScore Studio 4.7.7 (2026-11-28) -- all but four constructs
+survived intact, the same four as on 4.7.4.
 The recorded result lives in musescore-bridge/authoring-musicxml.md.
 """
 
